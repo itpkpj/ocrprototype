@@ -43,6 +43,12 @@
     <button id="btnTorch" disabled>🔦</button>
     <button id="btnSwitch">🔄</button>
   </div>
+  <div class="tools">
+    <span class="muted">Kamera</span><select id="camSel" style="flex:1;padding:8px;border-radius:8px;background:#0f172a;color:#fff;border:1px solid #334155"></select>
+  </div>
+  <div class="tools hide" id="mfRow">
+    <span class="muted">Fokus manual</span><input type="range" id="mf">
+  </div>
   <button id="btnStart" class="hide" style="width:100%;background:#22c55e;color:#000">▶ Mula Imbas</button>
   <div class="card"><div id="status" class="muted">Memulakan...</div></div>
   <div class="card">
@@ -53,7 +59,7 @@
     <div class="muted">Apa yang OCR nampak (untuk semakan):</div>
     <canvas id="dbg"></canvas><div id="raw"></div>
   </div>
-  <div class="card muted">Tip: jangan terlalu dekat — kamera handphone tak boleh fokus di bawah ±10 cm. Jauhkan sedikit dan guna <b>Zoom</b> supaya nombor memenuhi jalur. Elak silau lampu atas hologram.</div>
+  <div class="card muted">Tip: jika masih kabur, tukar <b>Kamera</b> di senarai (pilih yang lain dari 'ultra wide'). Jangan terlalu dekat — kamera handphone tak boleh fokus di bawah ±10 cm. Jauhkan sedikit dan guna <b>Zoom</b> supaya nombor memenuhi jalur. Elak silau lampu atas hologram.</div>
 </main>
 
 <script>
@@ -67,27 +73,47 @@ const status = t => $('status').textContent = t;
 const fmt = d => `${d.slice(0,6)}-${d.slice(6,8)}-${d.slice(8)}`;
 
 /* ================= KAMERA & AUTOFOKUS ================= */
+let deviceId=null;
+// Pilih kamera utama belakang (elak ultra-wide / tele yang tiada autofokus)
+async function pickCamera(){
+  const tmp=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}); // perlu izin dulu untuk dapat label
+  tmp.getTracks().forEach(t=>t.stop());
+  const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  const sel=$('camSel'); sel.innerHTML='';
+  cams.forEach((c,i)=>{ const o=document.createElement('option'); o.value=c.deviceId; o.textContent=c.label||('Kamera '+(i+1)); sel.appendChild(o); });
+  const back=cams.filter(c=>/back|rear|environment|belakang/i.test(c.label));
+  const bad=/ultra|wide|tele|depth|macro|0\.5|2x|3x/i;
+  const main = back.find(c=>/camera2 0|camera 0/i.test(c.label)) || back.find(c=>!bad.test(c.label)) || back[0] || cams[cams.length-1];
+  const saved=localStorage.getItem('icCam');
+  deviceId = (saved && cams.some(c=>c.deviceId===saved)) ? saved : main?.deviceId;
+  sel.value=deviceId||'';
+}
+$('camSel').onchange=async e=>{ deviceId=e.target.value; try{localStorage.setItem('icCam',deviceId);}catch(_){} await startCam(); };
+
 async function startCam(){
   if(stream) stream.getTracks().forEach(t=>t.stop());
-  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{
-    facingMode:{ideal:facing}, width:{ideal:1920}, height:{ideal:1080},
-    advanced:[{focusMode:'continuous'}]
-  }});
+  const v = deviceId ? {deviceId:{exact:deviceId}} : {facingMode:{ideal:facing}};
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{...v,width:{ideal:1920},height:{ideal:1080}}});
   video.srcObject=stream; await video.play();
   track=stream.getVideoTracks()[0];
   caps=track.getCapabilities?track.getCapabilities():{};
   const adv={};
   if(caps.focusMode?.includes('continuous')) adv.focusMode='continuous';
   if(caps.exposureMode?.includes('continuous')) adv.exposureMode='continuous';
-  if(caps.whiteBalanceMode?.includes('continuous')) adv.whiteBalanceMode='continuous';
-  try{ await track.applyConstraints({advanced:[adv]}); }catch(e){}
+  try{ if(Object.keys(adv).length) await track.applyConstraints({advanced:[adv]}); }catch(e){}
   if(caps.zoom){
     const z=$('zoom'); z.min=caps.zoom.min; z.max=caps.zoom.max; z.step=caps.zoom.step||.1;
-    z.value=Math.min(caps.zoom.max, Math.max(caps.zoom.min, 2)); z.disabled=false; setZoom();
+    z.value=Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.5)); z.disabled=false; setZoom();
   }
+  // Slider fokus manual jika disokong
+  if(caps.focusDistance && caps.focusMode?.includes('manual')){
+    const f=$('mf'); f.min=caps.focusDistance.min; f.max=caps.focusDistance.max; f.step=caps.focusDistance.step||.01;
+    f.value=track.getSettings().focusDistance ?? caps.focusDistance.min; $('mfRow').classList.remove('hide');
+  } else $('mfRow').classList.add('hide');
   $('btnTorch').disabled=!caps.torch;
-  $('focus').textContent = caps.focusMode ? 'Fokus: auto ('+caps.focusMode.join('/')+')' : 'Fokus: dikawal oleh telefon';
+  $('focus').textContent = caps.focusMode ? 'Fokus: '+caps.focusMode.join('/') : 'Fokus: tiada kawalan (auto oleh telefon)';
 }
+$('mf').oninput=e=>track?.applyConstraints({advanced:[{focusMode:'manual',focusDistance:+e.target.value}]}).catch(()=>{});
 function setZoom(){ track?.applyConstraints({advanced:[{zoom:+$('zoom').value}]}).catch(()=>{}); }
 $('zoom').oninput=setZoom;
 
@@ -103,7 +129,7 @@ async function refocus(){
 }
 $('btnFocus').onclick=refocus; video.onclick=refocus;
 $('btnTorch').onclick=()=>{ torch=!torch; track.applyConstraints({advanced:[{torch}]}).catch(()=>{}); };
-$('btnSwitch').onclick=async()=>{ facing=facing==='environment'?'user':'environment'; await startCam(); };
+$('btnSwitch').onclick=async()=>{ const o=[...$('camSel').options]; if(!o.length) return; const i=(o.findIndex(x=>x.value===deviceId)+1)%o.length; $('camSel').value=o[i].value; $('camSel').onchange({target:$('camSel')}); };
 
 /* ================= PRA-PROSES IMEJ ================= */
 // Ambil kawasan jalur (padan object-fit:cover)
@@ -216,7 +242,7 @@ function done(ic){
 function resume(){ votes={}; $('guide').classList.remove('ok'); scanning=true; loop(); }
 
 async function start(){
-  try{ await startCam(); }catch(e){ $('btnStart').classList.remove('hide'); return status('Gagal buka kamera: '+e.message+' — tekan Mula Imbas'); }
+  try{ if(!deviceId) await pickCamera(); await startCam(); }catch(e){ $('btnStart').classList.remove('hide'); return status('Gagal buka kamera: '+e.message+' — tekan Mula Imbas'); }
   $('btnStart').classList.add('hide');
   await getWorker(); setTimeout(refocus,600);
   resume();
