@@ -11,182 +11,220 @@
   main{max-width:640px;margin:auto;padding:14px}
   .cam{position:relative;width:100%;aspect-ratio:4/3;background:#000;border-radius:12px;overflow:hidden}
   video{width:100%;height:100%;object-fit:cover}
-  /* Jalur sempit khusus untuk baris nombor IC */
-  .shade{position:absolute;inset:0;background:rgba(0,0,0,.45);clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 41%,10% 41%,10% 59%,90% 59%,90% 41%,0 41%)}
-  .guide{position:absolute;left:10%;right:10%;top:41%;height:18%;border:3px solid #f59e0b;border-radius:8px;pointer-events:none}
+  .shade{position:absolute;inset:0;background:rgba(0,0,0,.45);clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 38%,8% 38%,8% 62%,92% 62%,92% 38%,0 38%)}
+  .guide{position:absolute;left:8%;right:8%;top:38%;height:24%;border:3px solid #f59e0b;border-radius:8px;pointer-events:none}
   .guide.ok{border-color:#22c55e}
   .guide span{position:absolute;top:-28px;left:0;font-size:12px;background:#f59e0b;color:#000;padding:3px 8px;border-radius:6px;white-space:nowrap}
   .guide.ok span{background:#22c55e}
-  #live{position:absolute;bottom:8px;left:8px;right:8px;text-align:center;font:600 18px monospace;letter-spacing:2px;color:#fff;text-shadow:0 0 4px #000}
-  .tools{display:flex;gap:8px;align-items:center;margin:10px 0}
-  .tools input[type=range]{flex:1}
-  .btns{display:flex;gap:8px;margin:10px 0}
-  button{flex:1;padding:13px;border:0;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer}
-  .p{background:#22c55e;color:#000}.s{background:#334155;color:#e2e8f0}.a{background:#d97706;color:#fff}.b{background:#2563eb;color:#fff}
-  button:disabled{opacity:.5}.sm{flex:0 0 auto;padding:10px 12px;font-size:13px}
-  .card{background:#1e293b;border-radius:12px;padding:14px;margin-top:12px}
+  #focus{position:absolute;top:8px;right:8px;font-size:12px;padding:3px 8px;border-radius:6px;background:#0008}
+  .tools{display:flex;gap:8px;align-items:center;margin:10px 0}.tools input{flex:1}
+  button{padding:11px 12px;border:0;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;background:#334155;color:#e2e8f0}
+  button:disabled{opacity:.4}
+  .card{background:#1e293b;border-radius:12px;padding:12px;margin-top:10px}
   .muted{color:#94a3b8;font-size:13px}
-  label{display:block;font-size:13px;margin:10px 0 4px;color:#cbd5e1}
-  .row{display:flex;gap:6px}.row input{flex:1}
-  input{width:100%;padding:12px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#fff;font-size:16px}
-  #ic{font:700 24px monospace;letter-spacing:2px;color:#22c55e;text-align:center}
+  #ic{font:700 26px monospace;letter-spacing:2px;color:#22c55e;text-align:center;margin:4px 0}
+  #dbg{width:100%;background:#fff;border-radius:6px;margin-top:6px;image-rendering:pixelated}
+  #raw{font:13px monospace;color:#fbbf24;word-break:break-all}
   .hide{display:none}
-  #back{background:#14532d;border:1px solid #22c55e}
 </style>
 </head>
 <body>
 <header>📷 Scanner No. IC <small id="sesi"></small></header>
 <main>
-  <div class="cam">
+  <div class="cam" id="camBox">
     <video id="video" autoplay playsinline muted></video>
     <div class="shade"></div>
-    <div class="guide" id="guide"><span>Letakkan NOMBOR IC (XXXXXX-XX-XXXX) dalam jalur</span></div>
-    <div id="live"></div>
+    <div class="guide" id="guide"><span>Letakkan NOMBOR IC dalam jalur</span></div>
+    <div id="focus">Fokus: —</div>
   </div>
   <div class="tools">
     <span class="muted">Zoom</span><input type="range" id="zoom" disabled>
-    <button class="s sm" id="btnTorch" disabled>🔦</button>
-    <button class="s sm" id="btnSwitch">🔄</button>
+    <button id="btnFocus">🎯 Fokus</button>
+    <button id="btnTorch" disabled>🔦</button>
+    <button id="btnSwitch">🔄</button>
   </div>
-  <div class="btns hide"><button class="p" id="btnStart">▶ Mula Imbas</button></div>
-  <div class="card"><div id="status" class="muted">Tekan "Mula Imbas".</div></div>
-
+  <button id="btnStart" class="hide" style="width:100%;background:#22c55e;color:#000">▶ Mula Imbas</button>
+  <div class="card"><div id="status" class="muted">Memulakan...</div></div>
   <div class="card">
-    <label>No. IC dikesan</label><input id="ic" readonly placeholder="XXXXXX-XX-XXXX">
+    <div class="muted">No. IC dikesan</div><div id="ic">—</div>
+    <div class="muted" id="sent">—</div>
   </div>
-
-  <div class="card"><div class="muted">IC terakhir dihantar:</div><div id="sent" class="muted">—</div></div>
+  <div class="card">
+    <div class="muted">Apa yang OCR nampak (untuk semakan):</div>
+    <canvas id="dbg"></canvas><div id="raw"></div>
+  </div>
+  <div class="card muted">Tip: jangan terlalu dekat — kamera handphone tak boleh fokus di bawah ±10 cm. Jauhkan sedikit dan guna <b>Zoom</b> supaya nombor memenuhi jalur. Elak silau lampu atas hologram.</div>
 </main>
 
 <script>
 const session = new URLSearchParams(location.search).get('s');
 const $ = id => document.getElementById(id);
 const video=$('video');
-let lastSent='', stream=null, track=null, facing='environment', worker=null, scanning=false, lastIC='', hits=0, torch=false;
-$('sesi').textContent = session ? 'Sesi: '+session : '⚠️ Tiada sesi — imbas QR dari sistem key in';
+let stream=null, track=null, caps={}, facing='environment', worker=null, scanning=false;
+let votes={}, lastSent='', conn=null, torch=false;
 
 const status = t => $('status').textContent = t;
-const fmt = d => d.length>8?`${d.slice(0,6)}-${d.slice(6,8)}-${d.slice(8)}`:d.length>6?`${d.slice(0,6)}-${d.slice(6)}`:d;
+const fmt = d => `${d.slice(0,6)}-${d.slice(6,8)}-${d.slice(8)}`;
 
-
-
-/* ---------- Kamera: fokus berterusan, zoom, lampu ---------- */
+/* ================= KAMERA & AUTOFOKUS ================= */
 async function startCam(){
   if(stream) stream.getTracks().forEach(t=>t.stop());
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1920},height:{ideal:1080}},audio:false});
-  video.srcObject=stream; track=stream.getVideoTracks()[0];
-  const cap=track.getCapabilities?track.getCapabilities():{};
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{
+    facingMode:{ideal:facing}, width:{ideal:1920}, height:{ideal:1080},
+    advanced:[{focusMode:'continuous'}]
+  }});
+  video.srcObject=stream; await video.play();
+  track=stream.getVideoTracks()[0];
+  caps=track.getCapabilities?track.getCapabilities():{};
   const adv={};
-  if(cap.focusMode?.includes('continuous')) adv.focusMode='continuous';
-  if(cap.exposureMode?.includes('continuous')) adv.exposureMode='continuous';
-  if(Object.keys(adv).length) try{ await track.applyConstraints({advanced:[adv]}); }catch(e){}
-  if(cap.zoom){ const z=$('zoom'); z.min=cap.zoom.min; z.max=cap.zoom.max; z.step=cap.zoom.step||.1;
-    z.value=Math.min(cap.zoom.max,Math.max(cap.zoom.min,1.5)); z.disabled=false; setZoom(); }
-  $('btnTorch').disabled=!cap.torch;
+  if(caps.focusMode?.includes('continuous')) adv.focusMode='continuous';
+  if(caps.exposureMode?.includes('continuous')) adv.exposureMode='continuous';
+  if(caps.whiteBalanceMode?.includes('continuous')) adv.whiteBalanceMode='continuous';
+  try{ await track.applyConstraints({advanced:[adv]}); }catch(e){}
+  if(caps.zoom){
+    const z=$('zoom'); z.min=caps.zoom.min; z.max=caps.zoom.max; z.step=caps.zoom.step||.1;
+    z.value=Math.min(caps.zoom.max, Math.max(caps.zoom.min, 2)); z.disabled=false; setZoom();
+  }
+  $('btnTorch').disabled=!caps.torch;
+  $('focus').textContent = caps.focusMode ? 'Fokus: auto ('+caps.focusMode.join('/')+')' : 'Fokus: dikawal oleh telefon';
 }
-function setZoom(){ try{ track.applyConstraints({advanced:[{zoom:+$('zoom').value}]}); }catch(e){} }
+function setZoom(){ track?.applyConstraints({advanced:[{zoom:+$('zoom').value}]}).catch(()=>{}); }
 $('zoom').oninput=setZoom;
+
+// Paksa fokus semula: single-shot pada tengah jalur, kemudian kembali continuous
+async function refocus(){
+  if(!track) return;
+  const a={};
+  if(caps.focusMode?.includes('single-shot')) a.focusMode='single-shot';
+  else if(caps.focusMode?.includes('manual') && caps.focusDistance){ a.focusMode='manual'; a.focusDistance=caps.focusDistance.min; }
+  a.pointsOfInterest=[{x:.5,y:.5}];
+  try{ await track.applyConstraints({advanced:[a]}); }catch(e){}
+  setTimeout(()=>{ if(caps.focusMode?.includes('continuous')) track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); },700);
+}
+$('btnFocus').onclick=refocus; video.onclick=refocus;
 $('btnTorch').onclick=()=>{ torch=!torch; track.applyConstraints({advanced:[{torch}]}).catch(()=>{}); };
 $('btnSwitch').onclick=async()=>{ facing=facing==='environment'?'user':'environment'; await startCam(); };
-// Ketik video untuk paksa fokus semula
-video.onclick=()=>{ if(!track) return; track.applyConstraints({advanced:[{focusMode:'single-shot'}]}).then(()=>setTimeout(()=>track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}),800)).catch(()=>{}); };
 
-/* ---------- OCR: digit sahaja, satu baris ---------- */
+/* ================= PRA-PROSES IMEJ ================= */
+// Ambil kawasan jalur (padan object-fit:cover)
+function cropStrip(){
+  const vw=video.videoWidth, vh=video.videoHeight, ew=video.clientWidth, eh=video.clientHeight;
+  const s=Math.max(ew/vw,eh/vh), ox=(vw*s-ew)/2, oy=(vh*s-eh)/2;
+  return {sx:(ew*.08+ox)/s, sy:(eh*.38+oy)/s, sw:(ew*.84)/s, sh:(eh*.24)/s};
+}
+// Ukur ketajaman (variance Laplacian) — langkau frame kabur
+function sharpness(g,w,h){
+  let sum=0,sq=0,n=0;
+  for(let y=1;y<h-1;y+=2) for(let x=1;x<w-1;x+=2){
+    const i=y*w+x, l=4*g[i]-g[i-1]-g[i+1]-g[i-w]-g[i+w]; sum+=l; sq+=l*l; n++; }
+  const m=sum/n; return sq/n-m*m;
+}
+// Hasilkan 2 versi: (A) kontras sahaja, (B) adaptive threshold — hologram ditapis
+function variants(){
+  const {sx,sy,sw,sh}=cropStrip();
+  const H=140, W=Math.round(sw*H/sh), P=24;
+  const c=document.createElement('canvas'); c.width=W; c.height=H;
+  const x=c.getContext('2d',{willReadFrequently:true}); x.imageSmoothingQuality='high';
+  x.drawImage(video,sx,sy,sw,sh,0,0,W,H);
+  const d=x.getImageData(0,0,W,H).data, g=new Float32Array(W*H);
+  let mn=255,mx=0;
+  for(let i=0,j=0;j<g.length;i+=4,j++){ // guna min(R,G,B): hologram berwarna jadi cerah, dakwat hitam kekal gelap
+    g[j]=Math.min(d[i],d[i+1],d[i+2]); if(g[j]<mn)mn=g[j]; if(g[j]>mx)mx=g[j]; }
+  const sharp=sharpness(g,W,H);
+  const rng=Math.max(1,mx-mn);
+  // integral image untuk adaptive threshold
+  const ii=new Float64Array((W+1)*(H+1));
+  for(let y=0;y<H;y++){ let row=0; for(let xx=0;xx<W;xx++){ row+=g[y*W+xx]; ii[(y+1)*(W+1)+xx+1]=ii[y*(W+1)+xx+1]+row; } }
+  const r=Math.round(H/4);
+  const mk=fn=>{ const o=document.createElement('canvas'); o.width=W+P*2; o.height=H+P*2;
+    const ox=o.getContext('2d'); ox.fillStyle='#fff'; ox.fillRect(0,0,o.width,o.height);
+    const im=ox.createImageData(W,H);
+    for(let y=0;y<H;y++) for(let xx=0;xx<W;xx++){ const v=fn(xx,y,g[y*W+xx]), k=(y*W+xx)*4; im.data[k]=im.data[k+1]=im.data[k+2]=v; im.data[k+3]=255; }
+    ox.putImageData(im,P,P); return o; };
+  const A=mk((xx,y,v)=>Math.max(0,Math.min(255,((v-mn)/rng)*255*1.3-40)));
+  const B=mk((xx,y,v)=>{
+    const x1=Math.max(0,xx-r),x2=Math.min(W-1,xx+r),y1=Math.max(0,y-r),y2=Math.min(H-1,y+r);
+    const cnt=(x2-x1+1)*(y2-y1+1), s=ii[(y2+1)*(W+1)+x2+1]-ii[y1*(W+1)+x2+1]-ii[(y2+1)*(W+1)+x1]+ii[y1*(W+1)+x1];
+    return v < (s/cnt)*0.82 ? 0 : 255; });
+  return {A,B,sharp};
+}
+
+/* ================= OCR ================= */
 async function getWorker(){
   if(worker) return worker;
-  status('Memuatkan enjin OCR...');
+  status('Memuatkan enjin OCR (kali pertama ±5 saat)...');
   worker=await Tesseract.createWorker('eng');
-  await worker.setParameters({tessedit_char_whitelist:'0123456789-',tessedit_pageseg_mode:'7'}); // 7 = satu baris teks
+  await worker.setParameters({tessedit_char_whitelist:'0123456789-', tessedit_pageseg_mode:'6'}); // 6 = blok teks
   return worker;
 }
-
-// Potong jalur IC → besarkan → grayscale → binari (Otsu)
-function grab(){
-  const vw=video.videoWidth, vh=video.videoHeight;
-  // padan dengan object-fit:cover pada video
-  const ew=video.clientWidth, eh=video.clientHeight, s=Math.max(ew/vw,eh/vh);
-  const ox=(vw*s-ew)/2, oy=(vh*s-eh)/2;
-  const sx=(ew*.10+ox)/s, sy=(eh*.41+oy)/s, sw=(ew*.80)/s, sh=(eh*.18)/s;
-  const H=110, W=Math.round(sw*H/sh);
-  const c=document.createElement('canvas'); c.width=W+40; c.height=H+40;
-  const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
-  x.imageSmoothingQuality='high'; x.drawImage(video,sx,sy,sw,sh,20,20,W,H);
-  const im=x.getImageData(0,0,c.width,c.height), d=im.data, hist=new Array(256).fill(0), g=new Uint8Array(d.length/4);
-  for(let i=0,j=0;i<d.length;i+=4,j++){ g[j]=.299*d[i]+.587*d[i+1]+.114*d[i+2]; hist[g[j]]++; }
-  // Otsu threshold
-  let sum=0,sumB=0,wB=0,max=0,th=128; const tot=g.length;
-  for(let i=0;i<256;i++) sum+=i*hist[i];
-  for(let i=0;i<256;i++){ wB+=hist[i]; if(!wB) continue; const wF=tot-wB; if(!wF) break;
-    sumB+=i*hist[i]; const mB=sumB/wB, mF=(sum-sumB)/wF, v=wB*wF*(mB-mF)**2; if(v>max){max=v;th=i;} }
-  for(let i=0,j=0;i<d.length;i+=4,j++){ const v=g[j]>th?255:0; d[i]=d[i+1]=d[i+2]=v; }
-  x.putImageData(im,0,0); return c;
-}
-
-function validIC(ic){
-  const mm=+ic.slice(2,4), dd=+ic.slice(4,6), pb=ic.slice(6,8);
-  return mm>=1&&mm<=12&&dd>=1&&dd<=31&&pb!=='00';
-}
+const validIC = ic => { const mm=+ic.slice(2,4), dd=+ic.slice(4,6); return mm>=1&&mm<=12&&dd>=1&&dd<=31&&ic.slice(6,8)!=='00'; };
 function extract(text){
-  const t=text.replace(/\s/g,'');
-  const m=t.match(/(\d{6})-(\d{2})-(\d{4})/) || t.match(/(\d{6})-?(\d{2})-?(\d{4})/);
-  if(!m) return '';
-  const ic=m[1]+m[2]+m[3]; return validIC(ic)?ic:'';
+  const out=[];
+  for(const line of text.split('\n')){
+    const t=line.replace(/[^\d-]/g,'');
+    let m=t.match(/(\d{6})-+(\d{2})-+(\d{4})/);            // dengan sengkang
+    if(!m){ const d=t.replace(/-/g,''); if(d.length>=12){ for(let i=0;i+12<=d.length;i++){ const c=d.substr(i,12); if(validIC(c)){ out.push(c); break; } } } continue; }
+    const ic=m[1]+m[2]+m[3]; if(validIC(ic)) out.push(ic);
+  }
+  return out;
 }
 
+let frame=0, dbgCtx=$('dbg').getContext('2d');
 async function loop(){
   if(!scanning) return;
   if(video.videoWidth){
+    const {A,B,sharp}=variants(); frame++;
+    if(sharp<25){ status('📷 Imej kabur — tahan stabil / jauhkan sedikit & guna zoom'); if(frame%8===0) refocus(); return setTimeout(loop,120); }
+    const img = frame%2 ? B : A;                       // selang-seli 2 versi
+    $('dbg').width=img.width; $('dbg').height=img.height; dbgCtx.drawImage(img,0,0);
     try{
-      const {data}=await (await getWorker()).recognize(grab());
-      const raw=data.text.trim(), ic=extract(raw);
-      $('live').textContent=raw.slice(0,20);
-      if(ic && data.confidence>55){
-        hits = ic===lastIC ? hits+1 : 1; lastIC=ic;
-        $('guide').classList.add('ok'); status(`Dikesan ${fmt(ic)} (${hits}/2) — pegang stabil...`);
-        if(hits>=2){ scanning=false; return done(ic); }
-      }else{ $('guide').classList.remove('ok'); status('🔍 Mengimbas... dekatkan supaya nombor memenuhi jalur'); }
+      const {data}=await (await getWorker()).recognize(img);
+      $('raw').textContent=data.text.replace(/\n/g,' ⏎ ').trim()||'(tiada)';
+      const ics=extract(data.text);
+      if(ics.length){
+        const ic=ics[0]; votes[ic]=(votes[ic]||0)+1;
+        $('guide').classList.add('ok'); status(`Dikesan ${fmt(ic)} — mengesahkan...`);
+        if(votes[ic]>=2){ scanning=false; return done(ic); }
+      }else{ $('guide').classList.remove('ok'); status('🔍 Mengimbas... nombor IC mesti dalam jalur'); }
     }catch(e){ status('Ralat OCR: '+e.message); }
   }
-  setTimeout(loop,150);
+  setTimeout(loop,80);
 }
 
-let conn=null;
+/* ================= HANTAR KE PC ================= */
 function connectPC(){
   return new Promise((res,rej)=>{
-    const p=new Peer();
+    const p=new Peer(); let ok=false;
     p.on('open',()=>{ conn=p.connect(session,{reliable:true});
-      conn.on('open',()=>{ $('sesi').textContent='🟢 Disambung ke PC'; res(); });
+      conn.on('open',()=>{ ok=true; $('sesi').textContent='🟢 Disambung ke PC'; res(); });
       conn.on('close',()=>{ $('sesi').textContent='🔴 Terputus dari PC — imbas QR semula'; conn=null; });
-      conn.on('data',d=>{ if(d.ack) $('sent').textContent=fmt(d.ack)+' ✅ diterima PC '+new Date().toLocaleTimeString(); });
+      conn.on('data',d=>{ if(d.ack) $('sent').textContent='✅ '+fmt(d.ack)+' diterima PC '+new Date().toLocaleTimeString(); });
     });
-    p.on('error',e=>rej(new Error(e.type)));
-    setTimeout(()=>rej(new Error('PC tidak dijumpai (tamat masa)')),15000);
+    p.on('error',e=>rej(new Error('Sambungan gagal: '+e.type)));
+    setTimeout(()=>{ if(!ok) rej(new Error('PC tidak dijumpai. Buka semula QR di PC.')); },15000);
   });
 }
 function done(ic){
-  $('ic').value=fmt(ic); $('live').textContent='';
-  if(ic===lastSent) return resume();                               // IC sama, abaikan
-  if(!conn||!conn.open){ status('❌ Tiada sambungan ke PC'); return setTimeout(resume,1500); }
-  conn.send({ic}); lastSent=ic;                                    // hantar serta-merta
-  if(navigator.vibrate) navigator.vibrate(120);
-  status('✅ '+fmt(ic)+' dihantar. Letak IC seterusnya...');
-  setTimeout(resume,1200);
+  $('ic').textContent=fmt(ic);
+  if(ic===lastSent){ status('IC ini sudah dihantar. Letak IC lain.'); return setTimeout(resume,1200); }
+  if(!conn?.open){ status('❌ Tiada sambungan ke PC'); return setTimeout(resume,1500); }
+  conn.send({ic}); lastSent=ic;
+  navigator.vibrate?.(120);
+  status('✅ '+fmt(ic)+' dihantar ke PC.');
+  setTimeout(resume,1500);
 }
-function resume(){ lastIC=''; hits=0; $('guide').classList.remove('ok'); scanning=true; loop(); }
-function resume(){ lastIC=''; hits=0; $('guide').classList.remove('ok'); scanning=true; loop(); }
+function resume(){ votes={}; $('guide').classList.remove('ok'); scanning=true; loop(); }
 
 async function start(){
-  try{ if(!stream) await startCam(); }catch(e){ document.querySelector('.btns.hide')?.classList.remove('hide'); return status('Gagal buka kamera: '+e.message+' (perlu HTTPS & izin kamera)'); }
-  await getWorker();
-  lastIC=''; hits=0; scanning=true; $('guide').classList.remove('ok');
-  $('btnStart').textContent='⏸ Mengimbas...'; $('btnStart').disabled=true;
-  loop();
+  try{ await startCam(); }catch(e){ $('btnStart').classList.remove('hide'); return status('Gagal buka kamera: '+e.message+' — tekan Mula Imbas'); }
+  $('btnStart').classList.add('hide');
+  await getWorker(); setTimeout(refocus,600);
+  resume();
 }
 $('btnStart').onclick=start;
 
-// Mula: pulihkan data jika ada, jika tiada terus buka kamera & imbas
 if(!session) status('⚠️ Imbas QR dari sistem key in dahulu.');
-else { status('Menyambung ke PC...'); connectPC().then(start).catch(e=>status('❌ '+e.message)); }
+else { $('sesi').textContent='Menyambung ke PC...'; connectPC().catch(e=>$('sesi').textContent='❌ '+e.message); start(); }
 </script>
 </body>
 </html>
