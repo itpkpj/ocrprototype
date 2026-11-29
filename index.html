@@ -28,7 +28,6 @@
   <div class="card">
     <h1>Sistem Key In</h1><small>Prototaip ujian — isi manual atau guna handphone sebagai scanner IC</small>
     <label>No. Kad Pengenalan</label><input id="ic" maxlength="14" placeholder="XXXXXX-XX-XXXX">
-    <label>Nama Penuh</label><input id="nama" placeholder="NAMA SEPERTI DALAM IC">
     <button class="pri" onclick="simpan()">Simpan ke Google Sheet</button>
     <div id="msg" class="msg"></div>
   </div>
@@ -40,7 +39,7 @@
   </div>
 </div>
 <script>
-const API_URL = 'https://script.google.com/macros/s/AKfycbxPxZZg6g6RXDYzudyn8f-pyyBN-qgw-keVfYxOM-CKbk0RjLH-xWS7GtnDIzEHNM1A/exec';   // .../exec (untuk simpan sahaja)
+const API_URL = 'https://script.google.com/macros/s/AKfycbw-8sdkfnY8mhIWvVBNwjUn13A-gOGbSrbs6Zy48oOwf8D6nIQWEGDmq9UAF_4RxmUy/exec';   // .../exec (untuk simpan sahaja)
 const SCAN_PAGE = new URL('scan.html', location.href).href;
 let peer=null, sumber='MANUAL', session='';
 
@@ -66,7 +65,7 @@ function mulaSesi(){
     conn.on('data', d=>{
       if(d && d.ic){
         $('ic').value=fmtIC(d.ic); $('ic').classList.remove('filled'); void $('ic').offsetWidth; $('ic').classList.add('filled');
-        sumber='OCR'; st('IC diterima: '+fmtIC(d.ic),true); $('nama').focus();
+        sumber='OCR'; st('IC diterima: '+fmtIC(d.ic),true);
         conn.send({ack:d.ic});
       }
     });
@@ -76,15 +75,14 @@ function mulaSesi(){
 }
 
 async function simpan(){
-  const d={action:'save',ic:$('ic').value,nama:$('nama').value.trim(),sumber,session};
+  const d={action:'save',ic:$('ic').value,sumber,session};
   if(d.ic.replace(/\D/g,'').length!==12) return show('No IC mesti 12 digit',false);
-  if(!d.nama) return show('Nama wajib diisi',false);
   if(API_URL.includes('PASTE_')) return show('API_URL belum diisi',false);
   try{
     const r = await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(d)}).then(r=>r.json());
     if(!r.ok) return show('Ralat: '+r.error,false);
     show('Rekod disimpan ✔',true);
-    ['ic','nama'].forEach(k=>{$(k).value='';$(k).classList.remove('filled')}); sumber='MANUAL';
+    $('ic').value=''; $('ic').classList.remove('filled'); sumber='MANUAL';
   }catch(e){ show('Gagal hubungi Apps Script: '+e.message,false); }
 }
 </script>
