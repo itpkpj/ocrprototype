@@ -26,6 +26,9 @@
   #dbg{width:100%;background:#fff;border-radius:6px;margin-top:6px;image-rendering:pixelated}
   #raw{font:13px monospace;color:#fbbf24;word-break:break-all}
   .hide{display:none}
+  .mode{display:flex;gap:6px;margin-top:10px}.mode button{flex:1}
+  .mode button.act{background:#2563eb;color:#fff;outline:2px solid #93c5fd}
+  #roleTag{display:inline-block;padding:3px 10px;border-radius:6px;background:#2563eb;color:#fff;font-weight:700}
 </style>
 </head>
 <body>
@@ -34,7 +37,7 @@
   <div class="cam" id="camBox">
     <video id="video" autoplay playsinline muted></video>
     <div class="shade"></div>
-    <div class="guide" id="guide"><span>Letakkan NOMBOR IC dalam jalur</span></div>
+    <div class="guide" id="guide"><span id="glabel">Letakkan NOMBOR IC PEMOHON dalam jalur</span></div>
     <div id="focus">Fokus: —</div>
   </div>
   <div class="tools">
@@ -48,6 +51,14 @@
   </div>
   <div class="tools hide" id="mfRow">
     <span class="muted">Fokus manual</span><input type="range" id="mf">
+  </div>
+  <div class="card">
+    <div class="muted">Sedang imbas: <span id="roleTag">PEMOHON</span> <span class="muted">(auto bertukar — tekan untuk pilih manual)</span></div>
+    <div class="mode">
+      <button id="mPemohon" class="act">👤 Pemohon</button>
+      <button id="mPasangan">💑 Pasangan</button>
+      <button id="mSkip">⏭ Tiada Pasangan</button>
+    </div>
   </div>
   <button id="btnStart" class="hide" style="width:100%;background:#22c55e;color:#000">▶ Mula Imbas</button>
   <div class="card"><div id="status" class="muted">Memulakan...</div></div>
@@ -217,27 +228,48 @@ async function loop(){
   setTimeout(loop,80);
 }
 
-/* ================= HANTAR KE PC ================= */
-function connectPC(){
-  return new Promise((res,rej)=>{
-    const p=new Peer(); let ok=false;
-    p.on('open',()=>{ conn=p.connect(session,{reliable:true});
-      conn.on('open',()=>{ ok=true; $('sesi').textContent='🟢 Disambung ke PC'; res(); });
-      conn.on('close',()=>{ $('sesi').textContent='🔴 Terputus dari PC — imbas QR semula'; conn=null; });
-      conn.on('data',d=>{ if(d.ack) $('sent').textContent='✅ '+fmt(d.ack)+' diterima PC '+new Date().toLocaleTimeString(); });
-    });
-    p.on('error',e=>rej(new Error('Sambungan gagal: '+e.type)));
-    setTimeout(()=>{ if(!ok) rej(new Error('PC tidak dijumpai. Buka semula QR di PC.')); },15000);
-  });
+/* ================= MOD PEMOHON / PASANGAN ================= */
+let mode='pemohon', sentRole={pemohon:'',pasangan:''};
+function setMode(m){
+  mode=m; votes={};
+  $('mPemohon').classList.toggle('act',m==='pemohon'); $('mPasangan').classList.toggle('act',m==='pasangan');
+  $('roleTag').textContent=m.toUpperCase(); $('roleTag').style.background=m==='pemohon'?'#2563eb':'#db2777';
+  $('glabel').textContent='Letakkan NOMBOR IC '+m.toUpperCase()+' dalam jalur';
+  if(m==='pemohon') sentRole={pemohon:'',pasangan:''};
 }
+$('mPemohon').onclick=()=>{ setMode('pemohon'); send({mode:'pemohon'}); };
+$('mPasangan').onclick=()=>setMode('pasangan');
+$('mSkip').onclick=()=>{ send({skip:true}); status('⏭ Tiada pasangan. Sedia untuk pemohon seterusnya.'); setMode('pemohon'); };
+
+/* ================= HANTAR KE PC (auto sambung semula) ================= */
+let peer=null;
+function send(o){ if(conn?.open){ conn.send(o); return true; } return false; }
+function connectPC(){
+  if(!peer || peer.destroyed){ peer=new Peer(); peer.on('error',e=>{ $('sesi').textContent='❌ '+e.type+' — cuba semula...'; setTimeout(connectPC,3000); }); }
+  const go=()=>{
+    conn=peer.connect(session,{reliable:true});
+    conn.on('open',()=>{ $('sesi').textContent='🟢 Disambung ke PC'; });
+    conn.on('close',()=>{ $('sesi').textContent='🟡 Terputus — menyambung semula...'; setTimeout(connectPC,2000); });
+    conn.on('data',d=>{
+      if(d.ack) $('sent').textContent='✅ '+d.role.toUpperCase()+' '+fmt(d.ack)+' diterima PC '+new Date().toLocaleTimeString();
+      if(d.mode) setMode(d.mode);          // PC minta tukar mod (cth: selepas Simpan)
+    });
+  };
+  if(peer.open) go(); else peer.once('open',go);
+}
+// Sambung semula bila skrin dibuka kembali
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ if(!conn?.open) connectPC(); keepAwake(); } });
+// Elak skrin tidur semasa sesi
+async function keepAwake(){ try{ await navigator.wakeLock?.request('screen'); }catch(e){} }
+
 function done(ic){
   $('ic').textContent=fmt(ic);
-  if(ic===lastSent){ status('IC ini sudah dihantar. Letak IC lain.'); return setTimeout(resume,1200); }
-  if(!conn?.open){ status('❌ Tiada sambungan ke PC'); return setTimeout(resume,1500); }
-  conn.send({ic}); lastSent=ic;
-  navigator.vibrate?.(120);
-  status('✅ '+fmt(ic)+' dihantar ke PC.');
-  setTimeout(resume,1500);
+  if(Object.values(sentRole).includes(ic)){ status('IC ini sudah dihantar. Letak IC lain.'); return setTimeout(resume,1200); }
+  if(!send({ic,role:mode})){ status('❌ Tiada sambungan ke PC — menyambung semula...'); connectPC(); return setTimeout(resume,1500); }
+  sentRole[mode]=ic; navigator.vibrate?.(120);
+  if(mode==='pemohon'){ status('✅ Pemohon '+fmt(ic)+' dihantar. Sekarang imbas IC PASANGAN (atau tekan Tiada Pasangan).'); setMode('pasangan'); }
+  else { status('✅ Pasangan '+fmt(ic)+' dihantar. Sedia untuk pemohon seterusnya.'); setMode('pemohon'); }
+  setTimeout(resume,1800);
 }
 function resume(){ votes={}; $('guide').classList.remove('ok'); scanning=true; loop(); }
 
@@ -250,7 +282,7 @@ async function start(){
 $('btnStart').onclick=start;
 
 if(!session) status('⚠️ Imbas QR dari sistem key in dahulu.');
-else { $('sesi').textContent='Menyambung ke PC...'; connectPC().catch(e=>$('sesi').textContent='❌ '+e.message); start(); }
+else { $('sesi').textContent='Menyambung ke PC...'; connectPC(); keepAwake(); start(); }
 </script>
 </body>
 </html>
