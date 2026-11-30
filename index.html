@@ -716,11 +716,11 @@ input.scan-fill { background:#ecfdf5 !important; border-color:#10b981 !important
     <div class="modal-handle"></div>
     <div class="modal-title">&#128241; Scanner IC Handphone</div>
     <p style="font-size:13px;color:var(--text2);margin:-6px 0 10px">Imbas QR ini <b>sekali</b> dengan handphone. No. KP pemohon &amp; pasangan akan masuk terus ke borang.</p>
-    <div class="scan-qr" id="scanQrBox"><img id="scanQr" alt="QR"><div class="mono" id="scanSid" style="margin-top:4px;color:var(--text2)"></div></div>
+    <div class="scan-qr" id="scanQrBox" style="display:none"><img id="scanQr" alt=""><div class="mono" id="scanSid" style="margin-top:4px;color:var(--text2)"></div></div>
     <div id="scanStat" class="geo-status" data-jenis="proses">Belum dimulakan</div>
     <label style="display:flex;gap:6px;align-items:center;font-size:13px;margin:12px 0 4px;cursor:pointer"><input type="checkbox" id="scanAutoSpr" onchange="scanPref()" style="width:16px;height:16px"> Auto buka SPR selepas IC diterima (benarkan pop-up)</label>
     <div style="display:flex;gap:8px;margin-top:12px">
-      <button class="btn btn-o" style="flex:1" onclick="scanMula(true)">&#10227; Sesi Baru</button>
+      <button class="btn btn-o" style="flex:1" onclick="SCAN.gagal=0;SCAN.unav=0;scanMula(true)">&#10227; Sesi Baru</button>
       <button class="btn btn-g" style="flex:1" onclick="document.getElementById('modalScan').classList.remove('open')">Tutup</button>
     </div>
   </div>
@@ -3520,9 +3520,24 @@ function scanMula(baru){
   var sid = ''; try { sid = localStorage.getItem(SCAN_KEY) || ''; } catch(e){}
   if (baru || !sid) { sid = 'pkpj-keyin-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); try { localStorage.setItem(SCAN_KEY, sid); } catch(e){} }
   SCAN.sid = sid; SCAN.conn = null;
-  scanStat('Membuka sesi...', 'proses'); scanDot('');
-  var peer = SCAN.peer = new Peer(sid);
+  document.getElementById('scanQrBox').style.display = 'none';
+  scanStat('Membuka sesi... (menghubungi pelayan PeerJS)', 'proses'); scanDot('');
+  clearTimeout(SCAN.openT);
+  var peer = SCAN.peer = new Peer(sid, { debug:1, config:{ iceServers:[{ urls:'stun:stun.l.google.com:19302' }, { urls:'stun:global.stun.twilio.com:3478' }] } });
+  SCAN.openT = setTimeout(function(){
+    if (peer.open || peer !== SCAN.peer) return;
+    SCAN.gagal = (SCAN.gagal || 0) + 1;
+    try { peer.destroy(); } catch(e){}
+    if (SCAN.gagal >= 3) {
+      SCAN.gagal = 0;
+      scanStat('&#10060; Pelayan PeerJS tidak menjawab. Kemungkinan rangkaian pejabat menyekat <b>0.peerjs.com</b>, atau pelayan sedang sibuk.<br>Semak: buka <a href="https://0.peerjs.com/peerjs/id" target="_blank">0.peerjs.com/peerjs/id</a> — jika tiada teks ID keluar, laman disekat oleh rangkaian. Cuba guna hotspot handphone untuk uji, kemudian tekan <b>Sesi Baru</b>.', 'ralat');
+      return;
+    }
+    scanStat('Pelayan lambat menjawab — cuba semula (' + SCAN.gagal + '/3)...', 'semak');
+    setTimeout(function(){ scanMula(SCAN.gagal >= 2); }, 1500);   // percubaan ke-3 guna ID sesi baru
+  }, 10000);
   peer.on('open', function(id){
+    clearTimeout(SCAN.openT); SCAN.gagal = 0; SCAN.unav = 0;
     document.getElementById('scanQr').src = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(SCAN_PAGE + '?s=' + id);
     document.getElementById('scanSid').textContent = 'Sesi: ' + id.slice(-8).toUpperCase();
     document.getElementById('scanQrBox').style.display = 'block';
@@ -3545,7 +3560,14 @@ function scanMula(baru){
   });
   peer.on('disconnected', function(){ try { peer.reconnect(); } catch(e){} });
   peer.on('error', function(e){
-    if (e.type === 'unavailable-id') { scanStat('Memulihkan sesi...', 'proses'); setTimeout(function(){ scanMula(false); }, 3000); }
+    if (peer !== SCAN.peer) return;
+    if (e.type === 'unavailable-id') {
+      SCAN.unav = (SCAN.unav || 0) + 1;
+      clearTimeout(SCAN.openT);
+      if (SCAN.unav >= 3) { SCAN.unav = 0; scanStat('ID sesi lama masih dipegang pelayan — menjana sesi baru (handphone perlu imbas QR semula).', 'semak'); setTimeout(function(){ scanMula(true); }, 1000); }
+      else { scanStat('Memulihkan sesi... (' + SCAN.unav + '/3)', 'proses'); setTimeout(function(){ scanMula(false); }, 4000); }
+    }
+    else if (e.type === 'browser-incompatible') { scanStat('&#10060; Browser ini tidak menyokong WebRTC. Guna Chrome / Edge terkini.', 'ralat'); }
     else if (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error') { scanStat('Rangkaian terganggu — cuba semula...', 'semak'); setTimeout(function(){ if (peer.disconnected && !peer.destroyed) try { peer.reconnect(); } catch(_){} }, 3000); }
     else if (e.type !== 'peer-unavailable') { scanStat('&#10060; Ralat sambungan: ' + esc(e.type), 'ralat'); scanDot(''); }
   });
