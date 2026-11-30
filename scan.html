@@ -32,7 +32,7 @@
 </style>
 </head>
 <body>
-<header>📷 Scanner No. IC <small id="sesi"></small></header>
+<header>📷 Scanner No. IC — Key-In PKJ <small id="sesi"></small></header>
 <main>
   <div class="cam" id="camBox">
     <video id="video" autoplay playsinline muted></video>
@@ -241,34 +241,74 @@ $('mPemohon').onclick=()=>{ setMode('pemohon'); send({mode:'pemohon'}); };
 $('mPasangan').onclick=()=>setMode('pasangan');
 $('mSkip').onclick=()=>{ send({skip:true}); status('⏭ Tiada pasangan. Sedia untuk pemohon seterusnya.'); setMode('pemohon'); };
 
-/* ================= HANTAR KE PC (auto sambung semula) ================= */
-let peer=null;
-function send(o){ if(conn?.open){ conn.send(o); return true; } return false; }
-function connectPC(){
-  if(!peer || peer.destroyed){ peer=new Peer(); peer.on('error',e=>{ $('sesi').textContent='❌ '+e.type+' — cuba semula...'; setTimeout(connectPC,3000); }); }
-  const go=()=>{
-    conn=peer.connect(session,{reliable:true});
-    conn.on('open',()=>{ $('sesi').textContent='🟢 Disambung ke PC'; });
-    conn.on('close',()=>{ $('sesi').textContent='🟡 Terputus — menyambung semula...'; setTimeout(connectPC,2000); });
-    conn.on('data',d=>{
-      if(d.ack) $('sent').textContent='✅ '+d.role.toUpperCase()+' '+fmt(d.ack)+' diterima PC '+new Date().toLocaleTimeString();
-      if(d.mode) setMode(d.mode);          // PC minta tukar mod (cth: selepas Simpan)
-    });
-  };
-  if(peer.open) go(); else peer.once('open',go);
+/* ================= HANTAR KE PC (auto sambung semula, satu sambungan sahaja) ================= */
+let peer=null, connecting=false, retryT=null, hbT=null, lastPong=0, pending=null;
+const setSesi = t => $('sesi').textContent = t;
+function send(o){ if(conn && conn.open){ try{ conn.send(o); return true; }catch(e){} } return false; }
+function retry(ms){ clearTimeout(retryT); retryT=setTimeout(connectPC, ms||2000); }
+function newPeer(){
+  if(peer && !peer.destroyed) return peer;
+  peer=new Peer();
+  peer.on('disconnected',()=>{ try{ peer.reconnect(); }catch(e){} });
+  peer.on('error',e=>{
+    connecting=false;
+    if(e.type==='peer-unavailable') setSesi('🟡 PC belum sedia (buka borang Key-In) — cuba semula...');
+    else setSesi('❌ '+e.type+' — cuba semula...');
+    if(['network','server-error','socket-error','socket-closed'].includes(e.type)){ try{ peer.destroy(); }catch(_){} peer=null; }
+    retry(3000);
+  });
+  return peer;
 }
-// Sambung semula bila skrin dibuka kembali
-document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ if(!conn?.open) connectPC(); keepAwake(); } });
-// Elak skrin tidur semasa sesi
+function connectPC(){
+  if(!session) return;
+  if(connecting || (conn && conn.open)) return;          // elak sambungan berganda
+  connecting=true; clearTimeout(retryT);
+  const p=newPeer();
+  const go=()=>{
+    const c=p.connect(session,{reliable:true});
+    conn=c;
+    const to=setTimeout(()=>{ if(conn===c && !c.open){ connecting=false; try{ c.close(); }catch(_){} conn=null; retry(1000); } },10000);
+    c.on('open',()=>{
+      if(conn!==c) return;
+      clearTimeout(to); connecting=false; lastPong=Date.now();
+      setSesi('🟢 Disambung ke PC');
+      if(pending){ c.send(pending); status('✅ IC tertunda '+fmt(pending.ic)+' dihantar.'); afterSend(pending); pending=null; }
+      startHB();
+    });
+    c.on('data',d=>{
+      if(conn!==c) return;
+      if(d.pong){ lastPong=Date.now(); return; }
+      if(d.ack) $('sent').textContent='✅ '+String(d.role).toUpperCase()+' '+fmt(d.ack)+' diterima PC '+new Date().toLocaleTimeString();
+      if(d.mode) setMode(d.mode);
+    });
+    const putus=()=>{ if(conn!==c) return; clearTimeout(to); conn=null; connecting=false; setSesi('🟡 Terputus — menyambung semula...'); retry(1500); };
+    c.on('close',putus); c.on('error',putus);
+  };
+  if(p.open) go(); else p.once('open',go);
+}
+// Heartbeat: kesan sambungan "mati senyap" (skrin tidur, tukar WiFi/data)
+function startHB(){
+  clearInterval(hbT);
+  hbT=setInterval(()=>{
+    if(!conn || !conn.open) return;
+    send({ping:Date.now()});
+    if(Date.now()-lastPong>20000){ setSesi('🟡 Tiada respon PC — menyambung semula...'); const c=conn; conn=null; connecting=false; try{ c.close(); }catch(_){} retry(500); }
+  },6000);
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ keepAwake(); if(!(conn && conn.open)){ connecting=false; connectPC(); } } });
 async function keepAwake(){ try{ await navigator.wakeLock?.request('screen'); }catch(e){} }
 
+function afterSend(m){
+  sentRole[m.role]=m.ic; navigator.vibrate?.(120);
+  if(m.role==='pemohon'){ status('✅ Pemohon '+fmt(m.ic)+' dihantar. Sekarang imbas IC PASANGAN (atau tekan Tiada Pasangan).'); setMode('pasangan'); }
+  else { status('✅ Pasangan '+fmt(m.ic)+' dihantar. Sedia untuk pemohon seterusnya.'); setMode('pemohon'); }
+}
 function done(ic){
   $('ic').textContent=fmt(ic);
   if(Object.values(sentRole).includes(ic)){ status('IC ini sudah dihantar. Letak IC lain.'); return setTimeout(resume,1200); }
-  if(!send({ic,role:mode})){ status('❌ Tiada sambungan ke PC — menyambung semula...'); connectPC(); return setTimeout(resume,1500); }
-  sentRole[mode]=ic; navigator.vibrate?.(120);
-  if(mode==='pemohon'){ status('✅ Pemohon '+fmt(ic)+' dihantar. Sekarang imbas IC PASANGAN (atau tekan Tiada Pasangan).'); setMode('pasangan'); }
-  else { status('✅ Pasangan '+fmt(ic)+' dihantar. Sedia untuk pemohon seterusnya.'); setMode('pemohon'); }
+  const m={ic,role:mode};
+  if(!send(m)){ pending=m; status('⏳ '+fmt(ic)+' disimpan — akan dihantar sebaik PC bersambung semula...'); connecting=false; connectPC(); return setTimeout(resume,1500); }
+  afterSend(m);
   setTimeout(resume,1800);
 }
 function resume(){ votes={}; $('guide').classList.remove('ok'); scanning=true; loop(); }
