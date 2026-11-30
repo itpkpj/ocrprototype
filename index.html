@@ -6,85 +6,129 @@
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
   *{box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#f1f5f9;margin:0;padding:24px;color:#0f172a}
-  .wrap{max-width:900px;margin:auto;display:grid;grid-template-columns:1fr 300px;gap:20px}
+  .wrap{max-width:920px;margin:auto;display:grid;grid-template-columns:1fr 300px;gap:20px}
   .card{background:#fff;border-radius:12px;padding:20px;box-shadow:0 1px 3px #0002}
   h1{font-size:20px;margin:0 0 4px}small{color:#64748b}
-  label{display:block;font-size:13px;font-weight:600;margin:14px 0 4px}
-  input{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px}
+  .sec-t{font-size:13px;font-weight:700;color:#1d4ed8;margin:18px 0 0;text-transform:uppercase}
+  .sec-t.p2{color:#db2777}
+  label{display:block;font-size:13px;font-weight:600;margin:8px 0 4px}
+  .row{display:flex;gap:8px}.row input{flex:1}
+  input{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;font-family:monospace;letter-spacing:1px}
   input.filled{background:#ecfdf5;border-color:#10b981;animation:flash .6s}
   @keyframes flash{from{background:#86efac}}
-  button{padding:11px 16px;border:0;border-radius:8px;font-size:15px;cursor:pointer;margin-top:16px}
-  .pri{background:#1d4ed8;color:#fff;width:100%}.sec{background:#e2e8f0;width:100%}
+  input.wait{border:2px dashed #3b82f6}
+  button{padding:10px 14px;border:0;border-radius:8px;font-size:14px;cursor:pointer}
+  .pri{background:#1d4ed8;color:#fff;width:100%;margin-top:20px;font-size:15px}.sec{background:#e2e8f0}
+  .spr{background:#f59e0b;color:#000;white-space:nowrap}
   #qrBox{text-align:center;display:none}#qrBox img{width:220px;height:220px}
   #status{font-size:13px;margin-top:10px;color:#475569}
-  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#94a3b8;margin-right:6px}
-  .dot.on{background:#22c55e}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#94a3b8;margin-right:6px}.dot.on{background:#22c55e}
   .msg{padding:10px;border-radius:8px;margin-top:12px;display:none}.ok{background:#dcfce7;color:#166534}.err{background:#fee2e2;color:#991b1b}
+  .note{font-size:12px;color:#92400e;background:#fef3c7;padding:8px;border-radius:8px;margin-top:12px}
   @media(max-width:760px){.wrap{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="card">
-    <h1>Sistem Key In</h1><small>Prototaip ujian — isi manual atau guna handphone sebagai scanner IC</small>
-    <label>No. Kad Pengenalan</label><input id="ic" maxlength="14" placeholder="XXXXXX-XX-XXXX">
-    <button class="pri" onclick="simpan()">Simpan ke Google Sheet</button>
+    <h1>Sistem Key In</h1><small>Prototaip ujian — imbas IC pemohon & pasangan guna handphone</small>
+
+    <div class="sec-t">Pemohon</div>
+    <label>No. IC Pemohon</label>
+    <div class="row"><input id="ic1" maxlength="14" placeholder="XXXXXX-XX-XXXX"><button class="spr" onclick="bukaSPR('ic1')">🔎 SPR</button></div>
+
+    <div class="sec-t p2">Pasangan (pilihan)</div>
+    <label>No. IC Pasangan</label>
+    <div class="row"><input id="ic2" maxlength="14" placeholder="Kosongkan jika tiada"><button class="spr" onclick="bukaSPR('ic2')">🔎 SPR</button></div>
+
+    <button class="pri" onclick="simpan()">💾 Simpan & Pemohon Seterusnya</button>
     <div id="msg" class="msg"></div>
+    <div class="note">⚠️ Benarkan <b>pop-up</b> untuk laman ini (ikon di bar alamat Chrome) supaya tab SPR boleh dibuka automatik.</div>
   </div>
+
   <div class="card">
-    <h1>Scanner Handphone</h1><small>Imbas QR guna handphone</small>
-    <button class="sec" onclick="mulaSesi()">📱 Guna Handphone</button>
+    <h1>Scanner Handphone</h1><small>Imbas QR sekali sahaja</small>
+    <button class="sec" style="width:100%;margin-top:14px" onclick="mulaSesi(true)">📱 Sesi Baru</button>
     <div id="qrBox"><img id="qr" alt="QR"><div><b id="sid"></b></div></div>
     <div id="status"><span class="dot" id="dot"></span><span id="stxt">Belum disambung</span></div>
   </div>
 </div>
 <script>
-const API_URL = 'https://script.google.com/macros/s/AKfycbw-8sdkfnY8mhIWvVBNwjUn13A-gOGbSrbs6Zy48oOwf8D6nIQWEGDmq9UAF_4RxmUy/exec';   // .../exec (untuk simpan sahaja)
+const API_URL = 'https://script.google.com/macros/s/AKfycbwf--4pLh1nut6uKDOnwBFbVN9Xlh1EOByl4AqMvZLAvQqvfxkbdmO_W2SB6cu4qBHW/exec';   // .../exec (untuk simpan)
+const SPR_URL = 'https://mysprsemak.spr.gov.my/semakan/daftarPemilih';
 const SCAN_PAGE = new URL('scan.html', location.href).href;
-let peer=null, sumber='MANUAL', session='';
+let peer=null, conn=null, session='', sumber='MANUAL', sprWin=null;
 
 const $ = id => document.getElementById(id);
 const st = (t,on) => { $('stxt').textContent=t; $('dot').classList.toggle('on',!!on); };
 function fmtIC(v){const d=String(v).replace(/\D/g,'').slice(0,12);return d.length>8?`${d.slice(0,6)}-${d.slice(6,8)}-${d.slice(8)}`:d.length>6?`${d.slice(0,6)}-${d.slice(6)}`:d;}
-$('ic').addEventListener('input',e=>e.target.value=fmtIC(e.target.value));
+['ic1','ic2'].forEach(k=>$(k).addEventListener('input',e=>e.target.value=fmtIC(e.target.value)));
 function show(t,ok){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err');m.style.display='block';}
+function waitFor(k){ $('ic1').classList.toggle('wait',k==='ic1'); $('ic2').classList.toggle('wait',k==='ic2'); }
 
-// Sambungan terus handphone -> PC (WebRTC). Tiada polling.
-function mulaSesi(){
+// Buka SPR dalam tab yang sama setiap kali (tab bernama "spr") + salin IC
+async function bukaSPR(k){
+  const ic=$(k).value.replace(/\D/g,''); if(ic.length!==12) return;
+  try{ await navigator.clipboard.writeText(ic); }catch(e){}
+  sprWin=window.open(SPR_URL,'spr');
+  if(!sprWin) show('Pop-up disekat — benarkan pop-up, atau klik butang 🔎 SPR. (IC telah disalin)',false);
+}
+
+/* ---------- Sesi: ID disimpan supaya refresh PC tak perlu imbas QR semula ---------- */
+function mulaSesi(baru){
   if(peer) peer.destroy();
-  session = 'pkpj-ic-' + Math.random().toString(36).slice(2,10);
+  if(baru || !localStorage.getItem('icSession')) localStorage.setItem('icSession','pkpj-ic-'+Math.random().toString(36).slice(2,10));
+  session=localStorage.getItem('icSession');
   st('Membuka sesi...');
-  peer = new Peer(session);
-  peer.on('open', id=>{
+  peer=new Peer(session);
+  peer.on('open',id=>{
     $('qr').src='https://api.qrserver.com/v1/create-qr-code/?size=220x220&data='+encodeURIComponent(SCAN_PAGE+'?s='+id);
     $('sid').textContent='Sesi: '+id.slice(-8).toUpperCase(); $('qrBox').style.display='block';
     st('Menunggu handphone...');
   });
-  peer.on('connection', conn=>{
-    conn.on('open', ()=>{ st('Handphone disambung',true); $('qrBox').style.display='none'; });
-    conn.on('data', d=>{
-      if(d && d.ic){
-        $('ic').value=fmtIC(d.ic); $('ic').classList.remove('filled'); void $('ic').offsetWidth; $('ic').classList.add('filled');
-        sumber='OCR'; st('IC diterima: '+fmtIC(d.ic),true);
-        conn.send({ack:d.ic});
-      }
-    });
-    conn.on('close', ()=>{ st('Handphone terputus. Klik "Guna Handphone" semula.'); $('qrBox').style.display='block'; });
+  peer.on('connection',c=>{
+    conn=c;
+    c.on('open',()=>{ st('Handphone disambung',true); $('qrBox').style.display='none'; waitFor($('ic1').value?'ic2':'ic1'); });
+    c.on('data',terima);
+    c.on('close',()=>{ st('Handphone terputus — akan sambung semula sendiri'); $('qrBox').style.display='block'; });
   });
-  peer.on('error', e=>st('❌ Ralat sambungan: '+e.type));
+  peer.on('disconnected',()=>{ try{ peer.reconnect(); }catch(e){} });
+  peer.on('error',e=>{
+    if(e.type==='unavailable-id'){ st('Memulihkan sesi...'); setTimeout(()=>mulaSesi(false),3000); }  // ID lama masih dipegang server
+    else st('❌ Ralat sambungan: '+e.type);
+  });
+}
+
+function terima(d){
+  if(d.ic){
+    const k = d.role==='pasangan' ? 'ic2' : 'ic1';
+    if(k==='ic1' && $('ic1').value && $('ic1').value.replace(/\D/g,'')!==d.ic){ $('ic2').value=''; }  // pemohon baru
+    $(k).value=fmtIC(d.ic); $(k).classList.remove('filled'); void $(k).offsetWidth; $(k).classList.add('filled');
+    sumber='OCR'; st((d.role||'pemohon').toUpperCase()+' diterima: '+fmtIC(d.ic),true);
+    conn?.send({ack:d.ic, role:d.role||'pemohon'});
+    waitFor(k==='ic1'?'ic2':null);
+    bukaSPR(k);
+  }
+  if(d.skip){ $('ic2').value=''; waitFor(null); st('Tiada pasangan — sedia untuk simpan',true); }
+  if(d.mode==='pemohon'){ waitFor('ic1'); }
 }
 
 async function simpan(){
-  const d={action:'save',ic:$('ic').value,sumber,session};
-  if(d.ic.replace(/\D/g,'').length!==12) return show('No IC mesti 12 digit',false);
+  const ic1=$('ic1').value.replace(/\D/g,''), ic2=$('ic2').value.replace(/\D/g,'');
+  if(ic1.length!==12) return show('No IC pemohon mesti 12 digit',false);
+  if(ic2 && ic2.length!==12) return show('No IC pasangan mesti 12 digit (atau kosongkan)',false);
   if(API_URL.includes('PASTE_')) return show('API_URL belum diisi',false);
   try{
-    const r = await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(d)}).then(r=>r.json());
+    const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify({action:'save',ic:ic1,icPasangan:ic2,sumber,session})}).then(r=>r.json());
     if(!r.ok) return show('Ralat: '+r.error,false);
     show('Rekod disimpan ✔',true);
-    $('ic').value=''; $('ic').classList.remove('filled'); sumber='MANUAL';
+    ['ic1','ic2'].forEach(k=>{$(k).value='';$(k).classList.remove('filled')}); sumber='MANUAL';
+    conn?.open && conn.send({mode:'pemohon'}); waitFor('ic1');      // handphone terus ke pemohon seterusnya
   }catch(e){ show('Gagal hubungi Apps Script: '+e.message,false); }
 }
+
+mulaSesi(false);   // auto pulih sesi lama bila halaman dibuka/refresh
 </script>
 </body>
 </html>
